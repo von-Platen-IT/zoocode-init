@@ -1,0 +1,225 @@
+# ==============================================================================
+# ZooCode Init — Technology Definitions
+# ==============================================================================
+#
+# This file defines the technology stacks that ZooCode Init can detect and
+# configure. Each entry maps a unique key to a technology definition.
+#
+# Structure:
+#   <tech_key>:
+#     display: "Human-readable name"
+#     framework_hints: ["keyword1", "keyword2", ...]   # for auto-detection from README
+#     extensions: [".ext1", ".ext2"]                    # optional, for documentation
+#     rules: |                                          # markdown rules for .roo/rules-{tech}/
+#       # Technology-specific development rules
+#       ...
+#
+# You can add, remove, or modify any technology definition. The AI will use
+# these definitions to detect the project's technology and generate appropriate
+# ZooCode configuration files.
+#
+# The 'rules' field is written verbatim to .roo/rules-{tech_key}/{tech_key}-rules.md
+# and serves as the technology-specific coding guidelines for ZooCode.
+#
+# ==============================================================================
+
+aspnet:
+  display: "ASP.NET (C#)"
+  extensions:
+    - ".cs"
+    - ".cshtml"
+    - ".razor"
+    - ".csproj"
+    - ".sln"
+  framework_hints:
+    - "dotnet"
+    - "asp.net"
+    - "csharp"
+    - "c#"
+    - "blazor"
+    - "razor"
+    - "entity framework"
+    - "ef core"
+    - "nuget"
+    - "visual studio"
+  rules: |
+    # ASP.NET Development Rules
+
+    ## Project Structure
+    - Follow Clean Architecture or similar layered architecture pattern
+    - Separate concerns: Controllers/Endpoints, Services, Repositories, Models, DTOs
+    - Use dependency injection for all services
+
+    ## C# Coding Standards
+    - Follow Microsoft C# Coding Conventions
+    - Use PascalCase for public members, camelCase for private fields
+    - Prefix private fields with underscore (_fieldName)
+    - Use `var` when the type is obvious from the right side of assignment
+    - Prefer file-scoped namespaces (C# 10+)
+    - Use records for immutable data transfer objects
+
+    ## Entity Framework Core
+    - Define entity configurations in separate classes implementing IEntityTypeConfiguration<T>
+    - Use Fluent API over data annotations for complex configurations
+    - Always create migrations for schema changes
+    - Use async/await for all database operations
+
+    ## API Design
+    - Use minimal APIs or controllers based on project complexity
+    - Follow RESTful conventions for endpoint naming
+    - Use proper HTTP status codes
+    - Implement proper request/response DTOs (never expose entities directly)
+    - Use FluentValidation or DataAnnotations for input validation
+
+    ## Testing
+    - Use xUnit for unit and integration tests
+    - Use Moq or NSubstitute for mocking
+    - Follow Arrange-Act-Assert pattern
+    - Aim for meaningful test coverage, not just percentage
+
+    ## Error Handling
+    - Use global exception handling middleware
+    - Implement Problem Details (RFC 7807) for API error responses
+    - Use Result pattern or custom exceptions for domain errors
+    - Log errors with structured logging (Serilog/Microsoft.Extensions.Logging)
+
+python:
+  display: "Python"
+  extensions:
+    - ".py"
+    - ".pyx"
+    - ".pyi"
+  framework_hints:
+    - "python"
+    - "django"
+    - "flask"
+    - "fastapi"
+    - "pydantic"
+    - "sqlalchemy"
+    - "alembic"
+    - "uvicorn"
+    - "pip"
+    - "poetry"
+    - "pipenv"
+    - "conda"
+  rules: |
+    # Python Development Rules
+
+    ## Project Structure
+    - Follow a modular project structure with clear separation of concerns
+    - Use packages to organize code by feature or layer
+    - Keep configuration in environment variables or config files
+    - Use virtual environments for dependency isolation
+
+    ## Python Coding Standards
+    - Follow PEP 8 style guide
+    - Use type hints for all function signatures (PEP 484)
+    - Use snake_case for functions and variables, PascalCase for classes
+    - Maximum line length: 88 characters (Black formatter default)
+    - Prefer f-strings over .format() or % formatting
+    - Use dataclasses or Pydantic models for structured data
+
+    ## Database / ORM
+    - Use SQLAlchemy ORM for database operations (if applicable)
+    - Define models in a dedicated models module
+    - Use Alembic for database migrations
+    - Always use async database operations where supported
+    - Never write raw SQL unless absolutely necessary
+
+    ## API Design (FastAPI/Django/Flask)
+    - Use Pydantic models for request/response validation
+    - Follow RESTful conventions for endpoint naming
+    - Implement proper error handling with appropriate HTTP status codes
+    - Use dependency injection for shared resources
+    - Document all endpoints with OpenAPI/Swagger
+
+    ## Testing
+    - Use pytest as the testing framework
+    - Follow the Arrange-Act-Assert pattern
+    - Use fixtures for test setup and teardown
+    - Use pytest-asyncio for async test functions
+    - Mock external dependencies in unit tests
+
+    ## Error Handling
+    - Use custom exception classes for domain-specific errors
+    - Implement global exception handlers
+    - Always log exceptions with context
+    - Use structured logging (structlog or logging with formatters)
+
+    ## Type Checking
+    - Use mypy for static type checking
+    - Prefer strict type checking mode
+    - Use Protocol for structural subtyping
+    - Use Union types explicitly, avoid Any
+
+flutter:
+  display: "Flutter (Dart)"
+  extensions:
+    - ".dart"
+    - "pubspec.yaml"
+  framework_hints:
+    - "flutter"
+    - "dart"
+    - "widget"
+    - "material"
+    - "cupertino"
+    - "riverpod"
+    - "bloc"
+    - "provider"
+    - "pub.dev"
+    - "pubspec"
+    - "apk"
+    - "ipa"
+  rules: |
+    # Flutter Development Rules
+
+    ## Project Structure
+    - Follow feature-first or clean architecture organization
+    - Separate UI (widgets/pages), business logic (providers/blocs), and data (repositories/models)
+    - Use packages for shared utilities and common widgets
+    - Keep assets organized in dedicated directories (assets/images, assets/fonts, etc.)
+
+    ## Dart Coding Standards
+    - Follow the official Dart style guide (effective_dart)
+    - Use PascalCase for classes, camelCase for variables/functions
+    - Prefer final for local variables that won't be reassigned
+    - Use const constructors where possible for better performance
+    - Run `dart format` before committing code
+    - Use meaningful variable and function names
+
+    ## Widget Design
+    - Prefer composition over inheritance
+    - Keep widget trees shallow by extracting reusable widgets
+    - Use StatelessWidget when possible, StatefulWidget only when needed
+    - Avoid business logic in widgets — use state management
+    - Use keys appropriately for list items
+
+    ## State Management
+    - Use a consistent state management solution (Riverpod, BLoC, or Provider)
+    - Keep state as local as possible
+    - Avoid deeply nested state dependencies
+    - Use immutable state objects
+
+    ## Database / Local Storage
+    - Use sqflite or drift for structured local data
+    - Use SharedPreferences for simple key-value storage
+    - Use Hive for fast NoSQL local storage
+    - Define data models with JSON serialization (json_serializable or freezed)
+
+    ## API / Networking
+    - Use dio or http package for network requests
+    - Implement proper error handling for network calls
+    - Use interceptors for common request/response processing
+    - Cache API responses where appropriate
+
+    ## Testing
+    - Write unit tests for business logic and data layer
+    - Write widget tests for UI components
+    - Use integration tests for full user flows
+    - Mock external dependencies in unit and widget tests
+
+    ## Performance
+    - Use const widgets where possible
+    - Implement lazy loading for lists (ListView.builder)
+    - Avoid unnecessary rebuilds (use selectors, Consumer)
+    - Profile the app regularly with Flutter DevTools
