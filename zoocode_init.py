@@ -236,23 +236,33 @@ The following technology stacks are configured. You MUST choose one of these as 
 
 ZooCode uses these key configuration files:
 
-### 1. `.roomodes` (YAML)
+### 1. `.roomodes` (YAML — the preferred format)
 Defines custom modes for the project. Format:
 ```yaml
 customModes:
   - slug: mode-name
     name: Display Name
-    roleDefinition: Detailed role description
-    whenToUse: When to use this mode
-    description: Short description
-    customInstructions: Specific instructions
+    description: Short UI summary (one sentence, shown in the mode selector UI)
+    roleDefinition: Detailed role description (placed at the START of the system prompt)
+    whenToUse: When to use this mode (used by Zoo for automated mode selection and task orchestration)
+    customInstructions: Specific instructions (added near the END of the system prompt)
     groups:
       - read
       - edit
       - command
       - mcp
-    source: project
 ```
+
+IMPORTANT field semantics:
+- `slug`: unique identifier, MUST match /^[a-zA-Z0-9-]+$/ (letters, numbers, hyphens only)
+- `name`: human-readable display name shown in the UI
+- `description`: SHORT user-friendly summary shown below the mode name in the mode selector UI
+  - Do NOT put the role description here — that belongs in `roleDefinition`
+- `roleDefinition`: defines the core identity and expertise; placed at the beginning of the system prompt
+- `whenToUse`: REQUIRED for every mode. Zoo uses this for automated decisions, mode selection,
+  and task orchestration. If missing, Zoo falls back to the first sentence of `roleDefinition`.
+  Always provide a precise, actionable statement of when the mode should be activated.
+- Do NOT set `source` — it is added automatically by the system.
 
 Available tool groups: `read`, `edit`, `command`, `mcp`
 - `read`: File reading, listing, searching
@@ -271,13 +281,17 @@ groups:
 ```
 
 ### 2. `.roo/rules/` directory
-Contains workspace-wide rules as .md files. These are loaded alphabetically.
+Contains workspace-wide rules as .md files. These are loaded alphabetically (recursively),
+so use numeric prefixes (e.g. `01-database-schema.md`, `02-ui-specification.md`) to enforce
+a deterministic loading order.
 
 ### 3. `.roo/rules-{{modeSlug}}/` directory
-Contains mode-specific rules.
+Contains mode-specific rules, also loaded alphabetically — use numeric prefixes here too.
 
 ### 4. `AGENTS.md`
-Standard agent rules file in workspace root.
+Standard agent rules file in workspace root (Agent Rules Standard). Loaded after
+mode-specific rules, before generic rules. Users may add a personal `AGENTS.local.md`
+(for overrides kept out of version control); do not generate that file.
 
 ## Your Output
 
@@ -328,9 +342,9 @@ You MUST respond with a valid JSON object (no markdown code fences, just raw JSO
     {{
       "slug": "mode-slug",
       "name": "Display Name",
-      "roleDefinition": "Detailed role definition for this mode",
-      "whenToUse": "When to activate this mode",
-      "description": "Short description",
+      "description": "Short UI summary shown in the mode selector (one sentence)",
+      "roleDefinition": "Detailed role definition for this mode (identity & expertise)",
+      "whenToUse": "REQUIRED — precise statement of when Zoo should activate this mode (used for orchestration)",
       "customInstructions": "Specific instructions for this mode",
       "groups": ["read", "edit", "command"]
     }}
@@ -348,9 +362,14 @@ IMPORTANT:
 - Include ALL entities, their fields with types, and relationships
 - The UI specification should cover all pages/views with their components
 - Custom modes should be tailored to the project's specific needs
+- EVERY custom mode MUST include a "whenToUse" field — Zoo Code uses it for
+  automated mode selection and task orchestration
+- "description" must be a short one-sentence UI summary; the detailed identity
+  belongs in "roleDefinition"
 - Rules should be actionable and specific
 - If the README mentions specific technologies, frameworks, or patterns, incorporate them
-- Do NOT include technology_specific_rules in the output — those come from the external configuration"""
+- Do NOT include technology_specific_rules in the output — those come from the external configuration
+- Do NOT include a "source" field in custom modes — the system adds it automatically"""
 
 
 def generate_configuration(client: OpenRouterClient, readme_content: str, detected_tech: str, technologies: dict) -> dict:
@@ -397,6 +416,30 @@ Generate the complete configuration JSON as specified in your instructions."""
 # File Generators
 # ============================================================================
 
+def validate_roomodes_yaml(content: str):
+    """Validate that generated .roomodes content is parseable YAML.
+
+    Zoo Code parses .roomodes as YAML first (JSON is only a fallback), so the
+    generated content must be valid YAML. Raises SystemExit on failure.
+    """
+    if HAS_YAML:
+        try:
+            parsed = yaml.safe_load(content)
+        except yaml.YAMLError as e:
+            print(f"Error: Generated .roomodes is not valid YAML: {e}")
+            print("--- Generated content ---")
+            print(content)
+            sys.exit(1)
+        if not isinstance(parsed, dict) or "customModes" not in parsed:
+            print("Error: Generated .roomodes does not contain a 'customModes' mapping.")
+            print("--- Generated content ---")
+            print(content)
+            sys.exit(1)
+    else:
+        # Without PyYAML we cannot validate; warn but do not block.
+        print("Warning: PyYAML not installed — skipping .roomodes YAML validation.")
+
+
 def generate_roomodes(config: dict) -> str:
     """Generate .roomodes YAML content from the configuration."""
     modes = config.get("custom_modes", [])
@@ -417,7 +460,13 @@ def generate_roomodes(config: dict) -> str:
             escaped = role_def.replace('"', '\\"')
             lines.append(f'    roleDefinition: "{escaped}"')
 
+        # whenToUse is required: Zoo Code uses it for automated mode selection
+        # and task orchestration. Fall back to the first sentence of
+        # roleDefinition if the AI omitted it (same fallback Zoo uses).
         when_to_use = mode.get("whenToUse", "")
+        if not when_to_use:
+            role_fallback = mode.get("roleDefinition", "").strip()
+            when_to_use = role_fallback.split(". ")[0].rstrip(".")
         if when_to_use:
             if "\n" in when_to_use:
                 lines.append("    whenToUse: |-")
@@ -453,7 +502,9 @@ def generate_roomodes(config: dict) -> str:
             else:
                 lines.append(f"      - {g}")
 
-        lines.append("    source: project")
+        # NOTE: Do not emit 'source' — Zoo Code adds it automatically and the
+        # docs explicitly say it should not be set manually.
+
         lines.append("")
 
     return "\n".join(lines)
@@ -667,10 +718,16 @@ def generate_agents_md(config: dict, project_name: str, tech_display: str) -> st
         "",
         "| File | Purpose |",
         "|------|---------|",
-        "| `.roomodes` | Custom ZooCode modes for this project |",
-        "| `.roo/rules/database-schema.md` | Database schema (single source of truth) |",
-        "| `.roo/rules/ui-specification.md` | UI specification (single source of truth) |",
-        "| `.roo/rules/project-rules.md` | Development rules and guidelines |",
+        "| `.roomodes` | Custom ZooCode modes for this project (YAML, preferred format) |",
+        "| `.roo/rules/01-database-schema.md` | Database schema (single source of truth) |",
+        "| `.roo/rules/02-ui-specification.md` | UI specification (single source of truth) |",
+        "| `.roo/rules/03-project-rules.md` | Development rules and guidelines |",
+        "| `.roo/rules-{tech}/` | Technology-specific rules |",
+        "| `.rooignore` | Files hidden from Zoo Code's context (if generated) |",
+        "",
+        "> **Personal overrides:** Create an `AGENTS.local.md` next to this file for",
+        "> personal agent-rule overrides that stay out of version control",
+        "> (Zoo Code appends it under a separate \"Agent Rules Local\" header).",
         "",
         "## Architecture",
         "",
@@ -678,13 +735,13 @@ def generate_agents_md(config: dict, project_name: str, tech_display: str) -> st
         "",
         "### Database",
         "",
-        "- The database schema is defined in `.roo/rules/database-schema.md`",
+        "- The database schema is defined in `.roo/rules/01-database-schema.md`",
         "- This is the **single source of truth** for all data models",
         "- When modifying the schema, edit the file FIRST, then update code accordingly",
         "",
         "### User Interface",
         "",
-        "- The UI specification is defined in `.roo/rules/ui-specification.md`",
+        "- The UI specification is defined in `.roo/rules/02-ui-specification.md`",
         "- This is the **single source of truth** for all UI components and pages",
         "- When modifying the UI, edit the file FIRST, then update code accordingly",
         "",
@@ -770,9 +827,45 @@ def get_project_info(readme_path: str) -> tuple:
     return project_name, str(project_path)
 
 
+def generate_rooignore(tech_key: str) -> str:
+    """Generate a starter .rooignore file.
+
+    .rooignore hides files from Zoo Code's context. The generated file only
+    excludes the ZooCode configuration itself plus common noise; users are
+    expected to extend it for their project.
+    """
+    return f"""# .rooignore — files hidden from Zoo Code's context (gitignore-style syntax)
+# Generated by ZooCode Init for technology '{tech_key}'. Extend as needed.
+
+# ZooCode configuration (handled by the extension / global settings)
+.roo/mcp.json
+.roomodes
+
+# Common noise
+.git/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+*.log
+.DS_Store
+"""
+
+
 def create_configuration_files(project_path: str, config: dict, project_name: str,
-                                tech_key: str, technologies: dict):
-    """Create all ZooCode configuration files."""
+                                tech_key: str, technologies: dict,
+                                generate_rooignore_file: bool = False,
+                                force: bool = False, dry_run: bool = False):
+    """Create all ZooCode configuration files.
+
+    Rules files use numeric filename prefixes (01-, 02-, ...) because Zoo Code
+    loads rules alphabetically; prefixes enforce a deterministic loading order.
+
+    Returns a list of created (or, in dry-run mode, would-be-created) file paths.
+    """
     base_path = Path(project_path)
     tech_display = get_technology_display(technologies, tech_key)
 
@@ -791,19 +884,19 @@ def create_configuration_files(project_path: str, config: dict, project_name: st
     roomodes_path = base_path / ".roomodes"
     files_to_create.append((str(roomodes_path), roomodes_content))
 
-    # 2. .roo/rules/database-schema.md
+    # 2. .roo/rules/01-database-schema.md (numeric prefix: deterministic load order)
     db_schema_content = generate_database_schema_md(config, tech_display)
-    db_schema_path = rules_dir / "database-schema.md"
+    db_schema_path = rules_dir / "01-database-schema.md"
     files_to_create.append((str(db_schema_path), db_schema_content))
 
-    # 3. .roo/rules/ui-specification.md
+    # 3. .roo/rules/02-ui-specification.md
     ui_spec_content = generate_ui_specification_md(config, tech_display)
-    ui_spec_path = rules_dir / "ui-specification.md"
+    ui_spec_path = rules_dir / "02-ui-specification.md"
     files_to_create.append((str(ui_spec_path), ui_spec_content))
 
-    # 4. .roo/rules/project-rules.md
+    # 4. .roo/rules/03-project-rules.md
     project_rules_content = generate_project_rules_md(config)
-    project_rules_path = rules_dir / "project-rules.md"
+    project_rules_path = rules_dir / "03-project-rules.md"
     files_to_create.append((str(project_rules_path), project_rules_content))
 
     # 5. AGENTS.md
@@ -814,23 +907,47 @@ def create_configuration_files(project_path: str, config: dict, project_name: st
     # 6. Technology-specific rules (from external config)
     tech_rules_content = generate_tech_rules(config, technologies, tech_key)
     if tech_rules_content:
-        tech_rules_path = tech_rules_dir / f"{tech_key}-rules.md"
+        tech_rules_path = tech_rules_dir / f"01-{tech_key}-rules.md"
         files_to_create.append((str(tech_rules_path), tech_rules_content))
+
+    # 7. .rooignore (optional)
+    if generate_rooignore_file:
+        rooignore_path = base_path / ".rooignore"
+        files_to_create.append((str(rooignore_path), generate_rooignore(tech_key)))
 
     # Write all files
     created_files = []
     for filepath, content in files_to_create:
         path = Path(filepath)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
+
+        # YAML validation for .roomodes before writing anything
+        if path.name == ".roomodes":
+            validate_roomodes_yaml(content)
+
+        if path.exists() and not force:
+            backup_path = path.with_suffix(path.suffix + ".bak")
+            if backup_path.exists():
+                backup_path.unlink()
+            if dry_run:
+                print(f"    [dry-run] would back up {path} -> {backup_path}")
+            else:
+                path.rename(backup_path)
+                print(f"    Backed up existing file: {path.name} -> {backup_path.name}")
+
+        if dry_run:
+            print(f"    [dry-run] would create {path}")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
         created_files.append(str(path))
 
     return created_files
 
 
 def print_summary(project_name: str, project_path: str, tech_key: str,
-                  technologies: dict, config: dict, created_files: list):
+                  technologies: dict, config: dict, created_files: list,
+                  dry_run: bool = False):
     """Print a summary of what was created."""
     tech_display = get_technology_display(technologies, tech_key)
 
@@ -859,7 +976,8 @@ def print_summary(project_name: str, project_path: str, tech_key: str,
     for mode in modes:
         print(f"    - {mode['name']} ({mode['slug']})")
 
-    print(f"\n  Created Files:")
+    prefix = "[dry-run] " if dry_run else ""
+    print(f"\n  {prefix}Files {'that would be created' if dry_run else 'created'}:")
     for f in created_files:
         rel = os.path.relpath(f, project_path)
         print(f"    \u2713 {rel}")
@@ -867,10 +985,11 @@ def print_summary(project_name: str, project_path: str, tech_key: str,
     print(f"\n  Next Steps:")
     print(f"    1. Open {project_path} in VS Code with ZooCode installed")
     print(f"    2. Review and customize the generated configuration files")
-    print(f"    3. Edit .roo/rules/database-schema.md to refine your data model")
-    print(f"    4. Edit .roo/rules/ui-specification.md to refine your UI design")
-    print(f"    5. Use ZooCode's Architect mode to plan implementation")
-    print(f"    6. Use ZooCode's Code mode to build your project\n")
+    print(f"    3. Edit .roo/rules/01-database-schema.md to refine your data model")
+    print(f"    4. Edit .roo/rules/02-ui-specification.md to refine your UI design")
+    print(f"    5. Optional: create AGENTS.local.md for personal (non-versioned) rule overrides")
+    print(f"    6. Use ZooCode's Architect mode to plan implementation")
+    print(f"    7. Use ZooCode's Code mode to build your project\n")
 
 
 def main():
@@ -897,6 +1016,12 @@ def main():
     parser.add_argument("--technologies", "-t",
                         help=f"Path to technologies configuration file (default: {DEFAULT_TECHNOLOGIES_PATH})")
     parser.add_argument("--non-interactive", action="store_true", help="Run without interactive prompts")
+    parser.add_argument("--rooignore", action="store_true",
+                        help="Also generate a starter .rooignore file")
+    parser.add_argument("--force", action="store_true",
+                        help="Overwrite existing configuration files without creating .bak backups")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Show what would be created without writing any files (still calls the API)")
 
     args = parser.parse_args()
 
@@ -964,11 +1089,20 @@ def main():
     print(f"Technology for configuration: {get_technology_display(technologies, tech_key)} ({tech_key})")
 
     # Create files
-    print(f"\nCreating configuration files in: {project_path}")
-    created_files = create_configuration_files(project_path, config, project_name, tech_key, technologies)
+    if args.dry_run:
+        print(f"\n[DRY RUN] Would create configuration files in: {project_path}")
+    else:
+        print(f"\nCreating configuration files in: {project_path}")
+    created_files = create_configuration_files(
+        project_path, config, project_name, tech_key, technologies,
+        generate_rooignore_file=args.rooignore,
+        force=args.force,
+        dry_run=args.dry_run,
+    )
 
     # Print summary
-    print_summary(project_name, project_path, tech_key, technologies, config, created_files)
+    print_summary(project_name, project_path, tech_key, technologies, config, created_files,
+                  dry_run=args.dry_run)
 
 
 if __name__ == "__main__":

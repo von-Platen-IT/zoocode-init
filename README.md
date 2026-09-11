@@ -4,42 +4,268 @@
 
 ZooCode Init reads your project's `README.md`, analyzes it with AI via the [OpenRouter](https://openrouter.ai/) API, and generates a complete ZooCode agent configuration — including separate **single-source-of-truth** files for your database schema and UI specification.
 
+## Table of Contents
+
+1. [What It Does](#what-it-does)
+2. [Installation & Uninstallation](#installation--uninstallation)
+3. [Preparing Your Project for Best Results](#preparing-your-project-for-best-results)
+4. [How to Use the Tool](#how-to-use-the-tool)
+5. [OpenRouter API Setup](#openrouter-api-setup)
+6. [How Technology Detection Works](#how-technology-detection-works)
+7. [Technology Configuration](#technology-configuration)
+8. [Generated File Structure](#generated-file-structure)
+9. [Working With the Generated Configuration](#working-with-the-generated-configuration)
+10. [Troubleshooting](#troubleshooting)
+
+---
+
 ## What It Does
 
 1. **Reads** your project `README.md`
-2. **Detects** the target technology from your configured technology definitions
+2. **Detects** the target technology from your *configured technology definitions*
+   (see [How Technology Detection Works](#how-technology-detection-works))
 3. **Analyzes** the project description using an LLM via OpenRouter
-4. **Generates** ZooCode configuration files:
-   - `.roomodes` — Custom ZooCode modes tailored to your project
-   - `.roo/rules/database-schema.md` — Database schema (single source of truth)
-   - `.roo/rules/ui-specification.md` — UI specification (single source of truth)
-   - `.roo/rules/project-rules.md` — Development rules and guidelines
-   - `AGENTS.md` — Agent guidance file
-   - `.roo/rules-{tech}/{tech}-rules.md` — Technology-specific rules (from your config)
+4. **Generates** ZooCode configuration files (aligned with the current Zoo Code docs):
+   - `.roomodes` — Custom ZooCode modes in the preferred YAML format (every mode gets a `whenToUse` field for orchestration)
+   - `.roo/rules/01-database-schema.md` — Database schema (single source of truth)
+   - `.roo/rules/02-ui-specification.md` — UI specification (single source of truth)
+   - `.roo/rules/03-project-rules.md` — Development rules and guidelines
+   - `AGENTS.md` — Agent guidance file (with `AGENTS.local.md` override hint)
+   - `.roo/rules-{tech}/01-{tech}-rules.md` — Technology-specific rules (from your config)
+   - `.rooignore` — Optional starter file (with `--rooignore`)
 
-## Why?
+---
 
-When developing with ZooCode, having well-structured configuration files dramatically improves the AI agent's output quality. This tool automates the creation of these files based on your project description, ensuring:
+## Installation & Uninstallation
 
-- **Database schema** is defined upfront as a reference for all data-related code generation
-- **UI specification** serves as the blueprint for all frontend work
-- **Custom modes** are tailored to your project's specific needs
-- **Rules** enforce consistent coding standards and patterns
+### Install (one command)
 
-When you later modify the database schema or UI specification files, ZooCode will use them as the authoritative reference to update code accordingly.
+```bash
+./install.sh
+```
 
-## Prerequisites
+The installer picks the best available method automatically:
 
-- Python 3.10+
-- An [OpenRouter](https://openrouter.ai/) API key (see below for setup)
-- A project `README.md` describing your project
+| Priority | Method | Requirement | Result |
+|----------|--------|-------------|--------|
+| 1 | **pipx** (preferred) | `pipx` installed | Isolated install, `zoocode-init` global |
+| 2 | **uv** | `uv` installed | `uv tool install`, equally isolated |
+| 3 | **Plain venv** (fallback) | Python 3.10+ | venv at `~/.local/share/zoocode-init-venv`, wrapper at `~/.local/bin/zoocode-init` |
 
-## Installation
+Afterwards the tool runs from **any directory**:
+
+```bash
+zoocode-init --readme /path/to/your/project/README.md
+```
+
+**Updating** to a newer version of this repository:
+
+```bash
+./install.sh --update
+```
+
+### Uninstall
+
+Depending on how it was installed:
+
+```bash
+# Installed via pipx:
+pipx uninstall zoocode-init
+
+# Installed via uv:
+uv tool uninstall zoocode-init
+
+# Installed via the venv fallback:
+rm -rf ~/.local/share/zoocode-init-venv
+rm ~/.local/bin/zoocode-init
+```
+
+<details>
+<summary>Manual installation (alternative)</summary>
 
 ```bash
 cd zoocode-init
 pip install -r requirements.txt
+python zoocode_init.py --readme ./README.md
 ```
+
+</details>
+
+---
+
+## Preparing Your Project for Best Results
+
+The quality of the generated configuration depends directly on the quality of your `README.md`.
+The AI can only generate what the README describes. Use this checklist:
+
+### 1. Describe the Domain, Not the Implementation
+
+✅ **Good:**
+
+```markdown
+The application manages invoices. Each invoice belongs to exactly one customer
+and contains multiple line items. Customers can have several invoices.
+Overdue invoices trigger reminder emails.
+```
+
+❌ **Too vague:**
+
+```markdown
+An invoice app.
+```
+
+### 2. List Your Entities and Their Fields
+
+Name every business object with its important attributes — this becomes the
+**database schema** (single source of truth):
+
+```markdown
+### Entities
+- **Customer**: name, email, VAT ID, created-at
+- **Invoice**: number, date, due-date, status (draft/sent/paid/overdue), total
+- **LineItem**: description, quantity, unit-price
+```
+
+### 3. Describe Relationships Explicitly
+
+```markdown
+- A Customer has many Invoices
+- An Invoice has many LineItems
+- Deleting a customer deletes their invoices (cascade)
+```
+
+### 4. Enumerate the Pages/Views of the UI
+
+For each page: purpose, key components, and what the user can do there —
+this becomes the **UI specification**:
+
+```markdown
+### Pages
+- **Invoice List** (/invoices): table with filter by status, actions: create, open, delete
+- **Invoice Detail** (/invoices/:id): form with line items editor, actions: save, mark as paid, export PDF
+- **Dashboard** (/): KPI cards, chart of revenue by month
+```
+
+### 5. Mention the Technology Stack by Name
+
+The auto-detection matches keywords from your `technologies.yaml` against the
+README. Spell out framework names:
+
+```markdown
+Built with ASP.NET Core 10, Entity Framework Core and PostgreSQL 17.
+The frontend uses Blazor with Tailwind CSS.
+```
+
+### 6. State Roles and Permissions
+
+```markdown
+Roles: Admin, Accountant, Viewer.
+- Admin: full access, manages users
+- Accountant: creates and edits invoices
+- Viewer: read-only
+```
+
+### 7. Define What You Do NOT Want (Optional but Valuable)
+
+```markdown
+- No user self-registration; users are created by admins only
+- Monetary amounts as decimal, never float
+- All API endpoints require authentication
+```
+
+### 8. Keep It in One File
+
+One `README.md` (German or English, both work) containing all of the above.
+A 1–3 page README yields noticeably better results than 5 bullet points —
+the entire content is sent to the model.
+
+### Quick Quality Check
+
+| Question | If "no"… |
+|----------|----------|
+| Can someone unfamiliar rebuild the data model from the README? | Add entities/fields |
+| Are all pages/views named with their purpose? | Add UI section |
+| Is the tech stack named explicitly (framework + version)? | Add tech section |
+| Are user roles and permissions defined? | Add roles section |
+| Are boundaries/constraints ("no X", "Y must always") listed? | Add constraints section |
+
+---
+
+## How to Use the Tool
+
+### Quick Start
+
+```bash
+# 1. Set your API key (once)
+export OPENROUTER_API_KEY="sk-or-v1-..."
+
+# 2. Run the tool — from anywhere
+zoocode-init --readme /path/to/your/project/README.md
+```
+
+The tool will:
+1. Load technology definitions from `technologies.yaml`
+2. Auto-detect the technology from your README
+3. Prompt you for project name and output path
+4. Generate all configuration files
+
+### Command Line Arguments
+
+| Argument | Short | Description | Required |
+|----------|-------|-------------|----------|
+| `--readme` | `-r` | Path to the project README.md | Yes |
+| `--project-name` | `-n` | Project name | No (prompted) |
+| `--project-path` | `-p` | Output path for config files | No (prompted) |
+| `--technologies` | `-t` | Path to technologies config file | No |
+| `--model` | `-m` | OpenRouter model to use | No |
+| `--api-key` | `-k` | OpenRouter API key | No (uses env var) |
+| `--non-interactive` | | Run without prompts | No |
+| `--rooignore` | | Also generate a starter `.rooignore` file | No |
+| `--force` | | Overwrite existing config files without `.bak` backups | No |
+| `--dry-run` | | Show what would be created without writing files (still calls the API) | No |
+
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `OPENROUTER_API_KEY` | Your OpenRouter API key | (required) |
+| `OPENROUTER_MODEL` | Model to use for analysis | `anthropic/claude-sonnet-4` |
+| `TECHNOLOGIES_PATH` | Path to technologies config | `technologies.yaml` |
+
+### Typical Workflows
+
+**First run (interactive):**
+
+```bash
+zoocode-init --readme ./my-project/README.md
+```
+
+**CI / scripted runs:**
+
+```bash
+zoocode-init \
+    --readme ./README.md \
+    --project-name "MyApp" \
+    --project-path ./output \
+    --non-interactive
+```
+
+**Preview before writing anything** (the API is still called):
+
+```bash
+zoocode-init --readme ./README.md --dry-run
+```
+
+**Re-run after improving your README:**
+
+```bash
+# Existing files are backed up automatically (.roomodes -> .roomodes.bak)
+zoocode-init --readme ./README.md
+```
+
+Use `--force` to skip the `.bak` backups.
+
+---
 
 ## OpenRouter API Setup
 
@@ -61,8 +287,6 @@ ZooCode Init uses the [OpenRouter](https://openrouter.ai/) API to analyze your R
 
 ### Step 3: Configure the API Key
 
-You have three options to provide the key:
-
 **Option A: Environment Variable (Recommended)**
 ```bash
 export OPENROUTER_API_KEY="sk-or-v1-..."
@@ -71,7 +295,7 @@ Add this to your `~/.bashrc`, `~/.zshrc`, or `~/.profile` to persist it.
 
 **Option B: Command Line Argument**
 ```bash
-python zoocode_init.py --api-key "sk-or-v1-..." --readme ./README.md
+zoocode-init --api-key "sk-or-v1-..." --readme ./README.md
 ```
 
 **Option C: `.env` File**
@@ -85,26 +309,6 @@ Then load it before running (or use a tool like `direnv`).
 
 By default, ZooCode Init uses `anthropic/claude-sonnet-4` — a fast, capable model that works well for configuration generation. You can use any model available on OpenRouter.
 
-**How to choose:**
-
-1. Browse available models at [https://openrouter.ai/models](https://openrouter.ai/models)
-2. Each model has a page showing its capabilities, pricing, and context window
-3. Copy the **model ID** (format: `provider/model-name`)
-
-**Popular models for this tool:**
-
-| Model ID | Provider | Quality | Speed | Cost |
-|----------|----------|---------|-------|------|
-| `anthropic/claude-sonnet-4` | Anthropic | Excellent | Fast | $$ |
-| `anthropic/claude-3.5-sonnet` | Anthropic | Excellent | Fast | $$ |
-| `openai/gpt-4o` | OpenAI | Excellent | Fast | $$ |
-| `openai/gpt-4o-mini` | OpenAI | Good | Very Fast | $ |
-| `google/gemini-2.5-pro-preview` | Google | Excellent | Fast | $ |
-| `google/gemini-2.0-flash-001` | Google | Good | Very Fast | $ |
-| `meta-llama/llama-3.3-70b-instruct` | Meta | Good | Fast | $ |
-| `deepseek/deepseek-chat` | DeepSeek | Good | Fast | $ |
-| `mistralai/mistral-large` | Mistral | Good | Fast | $$ |
-
 **Configure the model:**
 
 ```bash
@@ -112,7 +316,7 @@ By default, ZooCode Init uses `anthropic/claude-sonnet-4` — a fast, capable mo
 export OPENROUTER_MODEL="openai/gpt-4o"
 
 # Via command line
-python zoocode_init.py --model "openai/gpt-4o" --readme ./README.md
+zoocode-init --model "openai/gpt-4o" --readme ./README.md
 ```
 
 **Tips:**
@@ -121,81 +325,55 @@ python zoocode_init.py --model "openai/gpt-4o" --readme ./README.md
 - Cheaper models (GPT-4o-mini, Gemini Flash) work well for simpler projects
 - Check [OpenRouter pricing](https://openrouter.ai/models) — costs vary significantly between models
 
-## Quick Start
+---
 
-```bash
-# 1. Set your API key
-export OPENROUTER_API_KEY="sk-or-v1-..."
+## How Technology Detection Works
 
-# 2. Run the tool
-python zoocode_init.py --readme /path/to/your/project/README.md
-```
+*"Detects the target technology from your configured technology definitions"*
+means: the tool does **not** guess out of thin air — you define which technologies
+it may choose from, and it matches them against your README.
 
-The tool will:
-1. Load technology definitions from `technologies.yaml`
-2. Auto-detect the technology from your README
-3. Prompt you for project name and output path
-4. Generate all configuration files
+**The mechanism ([`detect_technology()`](zoocode_init.py:141)):**
 
-## Usage
+1. You list technologies in `technologies.yaml` (or pass your own file via
+   `--technologies` / `TECHNOLOGIES_PATH`)
+2. Each technology has a `framework_hints` list of keywords
+3. The tool lowercases your README and **counts how often each keyword occurs**
+   for every configured technology
+4. The technology with the **highest total keyword count** wins and is proposed
+   to the AI as the project's technology
 
-### Basic
+**Example:** Your README mentions *"ASP.NET Core", "Entity Framework" twice and
+"C#" once* → the `aspnet` entry scores high because its hints include
+`asp.net`, `entity framework`, `c#` → detected: **ASP.NET (C#)**.
 
-```bash
-python zoocode_init.py --readme ./my-project/README.md
-```
+**Where the definitions live and how you define them:**
 
-### Full Options
+- The default definitions are in [`technologies.yaml`](technologies.yaml)
+  next to the tool (ASP.NET, Python, Flutter are pre-configured)
+- To define your **own** technology, create a YAML file with the format below
+  and pass it via `--technologies my-tech.yaml`:
 
-```bash
-python zoocode_init.py \
-    --readme ./my-project/README.md \
-    --project-name "My Awesome App" \
-    --project-path ./my-project \
-    --technologies ./my-tech.yaml \
-    --api-key sk-or-... \
-    --model anthropic/claude-sonnet-4
-```
+  ```yaml
+  my-tech:
+    display: "Human-readable name"          # shown in summaries
+    framework_hints: ["keyword1", "c#", ...] # keywords the tool counts in the README
+    rules: |                                 # rules written to .roo/rules-{tech}/
+      # Development rules for this stack
+      ...
+  ```
 
-### Using Environment Variables
+- Detection happens **before** the AI call; if no keyword scores higher than
+  zero, detection returns nothing and the AI itself picks the best matching
+  configured key from the README content
 
-```bash
-export OPENROUTER_API_KEY="sk-or-..."
-export OPENROUTER_MODEL="anthropic/claude-sonnet-4"  # optional
-export TECHNOLOGIES_PATH="./my-tech.yaml"              # optional
+**Practical tip:** The pre-configured entries cover common stacks. Only add a
+custom entry if (a) your stack is missing and the AI keeps choosing the wrong
+key, or (b) you want project-specific rules injected into `.roo/rules-{tech}/`.
 
-python zoocode_init.py --readme ./README.md
-```
+Full format reference: [Technology Configuration](#technology-configuration)
 
-### Non-Interactive Mode
-
-```bash
-python zoocode_init.py \
-    --readme ./README.md \
-    --project-name "MyApp" \
-    --project-path ./output \
-    --non-interactive
-```
-
-## Command Line Arguments
-
-| Argument | Short | Description | Required |
-|----------|-------|-------------|----------|
-| `--readme` | `-r` | Path to the project README.md | Yes |
-| `--project-name` | `-n` | Project name | No (prompted) |
-| `--project-path` | `-p` | Output path for config files | No (prompted) |
-| `--technologies` | `-t` | Path to technologies config file | No |
-| `--model` | `-m` | OpenRouter model to use | No |
-| `--api-key` | `-k` | OpenRouter API key | No (uses env var) |
-| `--non-interactive` | | Run without prompts | No |
-
-## Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `OPENROUTER_API_KEY` | Your OpenRouter API key | (required) |
-| `OPENROUTER_MODEL` | Model to use for analysis | `anthropic/claude-sonnet-4` |
-| `TECHNOLOGIES_PATH` | Path to technologies config | `technologies.yaml` |
+---
 
 ## Technology Configuration
 
@@ -278,7 +456,7 @@ rust-actix:
 If you prefer JSON, save the configuration as `.json`:
 
 ```bash
-python zoocode_init.py --readme ./README.md --technologies technologies.json
+zoocode-init --readme ./README.md --technologies technologies.json
 ```
 
 ```json
@@ -291,31 +469,56 @@ python zoocode_init.py --readme ./README.md --technologies technologies.json
 }
 ```
 
+---
+
 ## Generated File Structure
 
 ```
 your-project/
-├── .roomodes                          # Custom ZooCode modes
-├── AGENTS.md                          # Agent guidance
+├── .roomodes                                  # Custom ZooCode modes (YAML)
+├── AGENTS.md                                  # Agent guidance (Agent Rules Standard)
+├── .rooignore                                 # Context exclusions (with --rooignore)
 └── .roo/
-    └── rules/
-        ├── database-schema.md         # Database schema (single source of truth)
-        ├── ui-specification.md        # UI specification (single source of truth)
-        ├── project-rules.md           # Development rules
-        └── rules-{tech}/
-            └── {tech}-rules.md        # Technology-specific rules (from config)
+    ├── rules/                                 # Workspace-wide rules (loaded alphabetically)
+    │   ├── 01-database-schema.md              # Database schema (single source of truth)
+    │   ├── 02-ui-specification.md             # UI specification (single source of truth)
+    │   └── 03-project-rules.md                # Development rules
+    └── rules-{tech}/                          # Mode/tech-specific rules
+        └── 01-{tech}-rules.md                 # Technology-specific rules (from config)
 ```
 
-## How to Use the Generated Configuration
+> Numeric filename prefixes enforce a deterministic loading order, because
+> Zoo Code loads rules alphabetically.
+
+---
+
+## Working With the Generated Configuration
 
 1. **Open your project** in VS Code with [ZooCode](https://marketplace.visualstudio.com/items?itemName=ZooCodeOrganization.zoo-code) installed
 2. **Review** the generated configuration files
 3. **Customize** as needed:
-   - Edit `.roo/rules/database-schema.md` to refine your data model
-   - Edit `.roo/rules/ui-specification.md` to refine your UI design
+   - Edit `.roo/rules/01-database-schema.md` to refine your data model
+   - Edit `.roo/rules/02-ui-specification.md` to refine your UI design
    - Adjust `.roomodes` if you want different custom modes
 4. **Start developing** — ZooCode will use these files as reference during code generation
 5. **Iterate** — When you change the schema or UI spec files, ZooCode will adapt its code generation accordingly
+6. **Personal overrides** (optional): Create an `AGENTS.local.md` next to `AGENTS.md`
+   for personal rules that stay out of version control
+
+---
+
+## Troubleshooting
+
+| Problem | Cause | Solution |
+|---------|-------|----------|
+| `OpenRouter API key is required.` | Key not set | `export OPENROUTER_API_KEY="sk-or-v1-..."` or use `--api-key` |
+| `Could not auto-detect technology` | README lacks tech keywords | Name frameworks explicitly (see [Preparation](#preparing-your-project-for-best-results)) or pass `--technologies` with a custom config |
+| `Warning: Could not match technology` | AI chose an unknown key | Ensure a matching key exists in `technologies.yaml` |
+| Existing configs were overwritten | Expected behavior | Restore from `.bak` files, or use `--dry-run` next time |
+| Poor generated schema/UI spec | README too thin | Follow the [preparation checklist](#preparing-your-project-for-best-results) and re-run |
+| YAML error in `.roomodes` after manual editing | Invalid YAML | The tool validates before writing; if you edited manually, check indentation (spaces, not tabs) |
+
+---
 
 ## License
 
